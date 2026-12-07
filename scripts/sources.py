@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -85,22 +86,39 @@ def write_if_changed(path: Path, content: bytes) -> None:
     path.write_bytes(content)
 
 
-def download_verified(url: str, destination: Path, expected_sha256: str, timeout: int = 180) -> Path:
-    """Download a file atomically into destination and verify its SHA-256 digest."""
+def download_verified(url: str, destination: Path, expected_sha256: str, timeout: int = 180, attempts: int = 3) -> Path:
+    """Download a file atomically into destination and verify its SHA-256 digest.
+
+    A truncated or corrupted transfer fails the digest check; it is retried before giving up, so a
+    flaky CDN response does not fail a long build.
+    """
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.is_file():
         partial = destination.with_name(destination.name + ".partial")
-        try:
-            print(f"Downloading {url} ...", flush=True)
-            request = urllib.request.Request(url, headers={"User-Agent": "CodiPad-build/1"})
-            with urllib.request.urlopen(request, timeout=timeout) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out)
-            actual = sha256_file(partial)
-            if actual != expected_sha256:
-                raise SourcesError(f"Checksum mismatch for {destination.name}: got {actual}, expected {expected_sha256}")
-            partial.replace(destination)
-        finally:
-            partial.unlink(missing_ok=True)
+        for attempt in range(1, attempts + 1):
+            try:
+                print(f"Downloading {url} ...", flush=True)
+                request = urllib.request.Request(url, headers={"User-Agent": "CodiPad-build/1"})
+                with urllib.request.urlopen(request, timeout=timeout) as response, partial.open("wb") as out:
+                    expected_size = response.headers.get("Content-Length")
+                    shutil.copyfileobj(response, out)
+                size = partial.stat().st_size
+                if expected_size and expected_size.isdigit() and int(expected_size) != size:
+                    raise SourcesError(f"Truncated download of {destination.name}: {size} of {expected_size} bytes")
+                actual = sha256_file(partial)
+                if actual != expected_sha256:
+                    raise SourcesError(f"Checksum mismatch for {destination.name}: got {actual} ({size} bytes), "
+                                       f"expected {expected_sha256}")
+                partial.replace(destination)
+                break
+            except (SourcesError, OSError) as error:
+                partial.unlink(missing_ok=True)
+                if attempt == attempts:
+                    raise SourcesError(str(error)) from error
+                print(f"  attempt {attempt} failed ({error}); retrying", flush=True)
+                time.sleep(5 * attempt)
+            finally:
+                partial.unlink(missing_ok=True)
     actual = sha256_file(destination)
     if actual != expected_sha256:
         raise SourcesError(f"Cached checksum mismatch for {destination}: got {actual}, expected {expected_sha256}")
