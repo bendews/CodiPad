@@ -4,10 +4,10 @@
 
 Use an Apple silicon Mac with Xcode and its iOS platform support installed. CodiPad targets iPadOS 18.0 and later. The device build has been verified with Xcode 27.2.
 
-Install Python 3.12 or later, Meson, and Ninja. If you use Homebrew, run the following command.
+Install Python 3.12 or later, Meson, Ninja, and LLVM's lld linker (the iSH vDSO links with `-fuse-ld=lld`). If you use Homebrew, run the following command.
 
 ```sh
-brew install python meson ninja
+brew install python meson ninja lld
 ```
 
 Start a Linux ARM64 Docker engine to build the Debian filesystem. You can skip Docker for the default app if you already have a compatible ARM64 root filesystem archive and pass it with `--rootfs`. Check your tools before starting the build.
