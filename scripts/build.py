@@ -21,6 +21,7 @@ import build_ish
 import build_libarchive
 import build_node
 import build_rootfs
+import darwin_binaries
 import native_runtime
 import vscode_extras
 import workbench
@@ -108,6 +109,7 @@ def prepare_extension_host(
     identity["linuxVSDA"] = linux_vsda[1] if linux_vsda else None
     identity["linuxCopilot"] = linux_copilot[2] if linux_copilot else None
     identity["minify"] = minify
+    identity["darwinBinaries"] = "stripped"
 
     if not force and output_root.is_dir() and not output_root.is_symlink() and cache_path.is_file():
         try:
@@ -138,6 +140,9 @@ def prepare_extension_host(
         subprocess.run(exthost_cmd, cwd=ROOT, check=True)
         if linux_vsda and linux_copilot:
             vscode_extras.stage_exthost(linux_vsda, linux_copilot, staged)
+        stripped = darwin_binaries.strip(staged)
+        if stripped:
+            print("Removed macOS binaries the Linux extension host cannot load: " + ", ".join(stripped), flush=True)
 
         validator = Path(temporary) / "catalog-layout-check"
         subprocess.run(
